@@ -1,35 +1,63 @@
-import 'package:sointent/common_imports.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// API for managing folder paths in local storage
 class FoldersLocalApi {
-  /// Creates a new [FoldersLocalApi]
   FoldersLocalApi();
 
-  static const _recentPathsKey = 'recent_paths';
+  static const _foldersKey = 'folders';
+  static const _bookmarksKey = 'bookmarks';
 
-  /// Retrieves list of recently accessed folder paths
   Future<List<String>> getRecentPaths() async {
-    final list = await LocalDb.instance.getStringsIterable(
-      key: _recentPathsKey,
-    );
-    return list.toList();
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getStringList(_foldersKey) ?? [];
   }
 
-  /// Saves a folder path to recent paths
-  Future<void> savePath(final String path) async {
-    final paths = await getRecentPaths();
-    if (!paths.contains(path)) {
-      paths.insert(0, path);
-      if (paths.length > 10) paths.removeLast(); // Keep only 10 most recent
-      await LocalDb.instance.setStringList(
-        key: _recentPathsKey,
-        value: paths.toList(),
-      );
+  Future<void> savePath(
+    final String path, {
+    final String? macOSBookmark,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final folders = await getRecentPaths();
+    if (!folders.contains(path)) {
+      folders.insert(0, path);
+      // Keep only 10 most recent
+      if (folders.length > 10) folders.removeLast();
+      await prefs.setStringList(_foldersKey, folders);
+    }
+
+    if (macOSBookmark != null) {
+      final bookmarks = await _getBookmarks();
+      bookmarks[path] = macOSBookmark;
+      await _saveBookmarks(bookmarks);
     }
   }
 
-  /// Clears all stored folder paths
-  Future<void> clearPaths() async {
-    await LocalDb.instance.setStringList(key: _recentPathsKey, value: []);
+  Future<void> clear() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_foldersKey);
+    await prefs.remove(_bookmarksKey);
+  }
+
+  Future<Map<String, String>> _getBookmarks() async {
+    final prefs = await SharedPreferences.getInstance();
+    final folders = await getRecentPaths();
+    final bookmarks = prefs.getStringList(_bookmarksKey) ?? [];
+    final map = <String, String>{};
+    for (var i = 0; i < folders.length; i++) {
+      if (i < bookmarks.length && bookmarks[i].isNotEmpty) {
+        map[folders[i]] = bookmarks[i];
+      }
+    }
+    return map;
+  }
+
+  Future<void> _saveBookmarks(final Map<String, String> bookmarks) async {
+    final prefs = await SharedPreferences.getInstance();
+    final folders = await getRecentPaths();
+    final newBookmarks = List.generate(
+      folders.length,
+      (final i) => bookmarks[folders[i]] ?? '',
+      growable: false,
+    );
+    await prefs.setStringList(_bookmarksKey, newBookmarks);
   }
 }
