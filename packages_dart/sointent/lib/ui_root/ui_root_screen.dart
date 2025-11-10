@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:sointent/common_imports.dart';
 import 'package:sointent/data_commands/data_commands.dart';
 import 'package:sointent/ui_kit/ui_kit.dart';
+import 'package:universal_storage_sync_utils/universal_storage_sync_utils.dart';
 
 /// {@template ui_root_screen}
 /// Initial screen of the application that handles app loading and folder selection.
@@ -83,14 +83,29 @@ class FolderSelectionPanel extends StatelessWidget {
     final String? folderPath,
   }) async {
     try {
-      final dirPath = await FilePicker.platform.getDirectoryPath(
+      final result = await pickWritableDirectory(
+        context: context,
         initialDirectory: folderPath,
       );
-      if (dirPath == null || dirPath.isEmpty) return;
-      await SaveFolderCommand(folderPath: dirPath).execute();
-      await LoadIntentsCommand(dirPath: dirPath).execute();
-      if (context.mounted) {
-        context.go('/workbench');
+
+      if (!context.mounted) return;
+
+      switch (result) {
+        case PickSuccess(:final path, :final macOSBookmark):
+          await SaveFolderCommand(
+            folderPath: path,
+            macOSBookmark: macOSBookmark as String?,
+          ).execute();
+          await LoadIntentsCommand(dirPath: path).execute();
+          if (context.mounted) {
+            context.go('/workbench');
+          }
+        case PickFailure(:final reason):
+          // TODO(bootloop): Show an error dialog.
+          debugPrint('Failed to pick directory: $reason');
+        case PickCancelled():
+          // User cancelled, do nothing.
+          break;
       }
     } catch (e) {
       debugPrint('Error loading intents: $e');

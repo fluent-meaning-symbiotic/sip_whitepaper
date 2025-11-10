@@ -1,3 +1,4 @@
+import 'package:macos_secure_bookmarks/macos_secure_bookmarks.dart';
 import 'package:path/path.dart' as path;
 import 'package:sointent/common_imports.dart';
 
@@ -14,6 +15,8 @@ import 'package:sointent/common_imports.dart';
 class IntentsLocalApi {
   static late IntentsLocalApi instance;
 
+  final _secureBookmarks = SecureBookmarks();
+
   /// Loads all intent.yaml files from a directory recursively.
   ///
   /// Follows SIP principles by:
@@ -23,35 +26,45 @@ class IntentsLocalApi {
   Future<List<SemanticIntentFile>> getRecursiveIntents({
     required final String dirPath,
   }) async {
-    print('Loading intents from directory: $dirPath');
-    final intents = <SemanticIntentFile>[];
-    final dir = Directory(dirPath);
+    final foldersApi = FoldersLocalApi();
+    final bookmarks = await foldersApi.loadBookmarks();
+    final bookmark = bookmarks[dirPath];
+
+    Directory? resolvedDir;
+    if (bookmark != null) {
+      final resolvedEntity = await _secureBookmarks.resolveBookmark(bookmark);
+      if (resolvedEntity is Directory) {
+        resolvedDir = resolvedEntity;
+        await _secureBookmarks.startAccessingSecurityScopedResource(
+          resolvedDir,
+        );
+      }
+    }
 
     try {
+      final intents = <SemanticIntentFile>[];
+      final dir = resolvedDir ?? Directory(dirPath);
+
       if (!dir.existsSync()) {
-        print('Directory not found: $dirPath');
-        throw Exception('Directory not found: $dirPath');
+        throw Exception('Directory not found: ${dir.path}');
       }
 
       await for (final entity in dir.list(recursive: true)) {
         if (entity is File &&
             path.basename(entity.path).endsWith('intent.yaml')) {
           try {
-            print('Found intent file: ${entity.path}');
             final content = await entity.readAsString();
             intents.add(SemanticIntentFile.fromYaml(entity.path, content));
-            print('Successfully loaded intent from: ${entity.path}');
           } catch (e) {
-            print('Error loading intent from ${entity.path}: $e');
+            debugPrint('Error loading intent from ${entity.path}: $e');
           }
         }
       }
-
-      print('Total intents loaded: ${intents.length}');
       return intents;
-    } catch (e) {
-      print('Error scanning directory: $e');
-      rethrow;
+    } finally {
+      if (resolvedDir != null) {
+        await _secureBookmarks.stopAccessingSecurityScopedResource(resolvedDir);
+      }
     }
   }
 
